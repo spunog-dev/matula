@@ -1,0 +1,98 @@
+# Nur der Webzugang ist erreichbar, voreingestellt nur von diesem Rechner.
+# Fürs Kanzleinetz ADRESSE und PORT in .env setzen und HTTPS davorschalten.
+services:
+  db:
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PASSWORD: ${DB_PASSWORT}
+      PGPASSWORD: ${DB_PASSWORT}
+      JWT_SECRET: ${JWT_GEHEIM}
+    volumes:
+      - datenbank:/var/lib/postgresql/data
+      - dbschluessel:/etc/postgresql-custom
+      - ./datenbank/0_rollen.sh:/docker-entrypoint-initdb.d/zz-rollen.sh:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -U, postgres]
+      interval: 5s
+      retries: 30
+
+  auth:
+    image: supabase/gotrue:v2.197.0
+    restart: unless-stopped
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${URL}
+      GOTRUE_SITE_URL: ${URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${DB_PASSWORT}@db:5432/postgres
+      # Niemand legt sich selbst ein Konto an.
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_JWT_SECRET: ${JWT_GEHEIM}
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${DB_PASSWORT}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,kanzlei
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_GEHEIM}
+
+  storage:
+    image: supabase/storage-api:v1.74.0
+    restart: unless-stopped
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      ANON_KEY: ${ANON}
+      SERVICE_KEY: ${SERVICE}
+      AUTH_JWT_SECRET: ${JWT_GEHEIM}
+      POSTGREST_URL: http://rest:3000
+      DATABASE_URL: postgres://supabase_storage_admin:${DB_PASSWORT}@db:5432/postgres
+      FILE_SIZE_LIMIT: 104857600
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: kanzlei
+      REGION: lokal
+      GLOBAL_S3_BUCKET: kanzlei
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes:
+      - akten:/var/lib/storage
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_SUPABASE_URL: ${URL}
+        VITE_SUPABASE_ANON_KEY: ${ANON}
+    restart: unless-stopped
+    ports:
+      - ${ADRESSE}:${PORT}:8080
+
+  # Liest den Text der Dokumente für die Suche, Scans mit Texterkennung.
+  textleser:
+    build: ./textleser
+    restart: unless-stopped
+    environment:
+      SERVICE_ROLE_KEY: ${SERVICE}
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    cpus: 1
+    mem_limit: 900m
+
+volumes:
+  datenbank:
+  dbschluessel:
+  akten:

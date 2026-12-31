@@ -1,0 +1,29 @@
+name: Prüfen
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  oberflaeche:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: node src/neu/logik.pruefen.mjs
+  textleser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Der Selbsttest läuft beim Bauen mit.
+      - run: docker build textleser

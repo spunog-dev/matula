@@ -1,0 +1,23 @@
+:8080 {
+	encode gzip
+	header {
+		# Akteninhalte gehören in keinen Zwischenspeicher.
+		Cache-Control "no-store"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+	handle_path /auth/v1/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle_path /storage/v1/* {
+		reverse_proxy storage:5000
+	}
+	handle {
+		root * /srv
+		file_server
+	}
+}
